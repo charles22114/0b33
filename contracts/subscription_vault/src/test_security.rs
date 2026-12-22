@@ -172,6 +172,34 @@ fn test_safe_add_overflow_returns_error() {
 }
 
 #[test]
+fn test_deposit_balance_overflow_returns_error_without_mutation() {
+    let (env, client, token, _) = setup_security_env();
+    let (id, subscriber, _) = create_security_subscription(&env, &client);
+    let deposit = 1_000_000i128;
+    let initial_balance = i128::MAX - deposit + 1;
+
+    let mut sub = client.get_subscription(&id);
+    sub.prepaid_balance = initial_balance;
+    env.as_contract(&client.address, || {
+        env.storage().persistent().set(&DataKey::Sub(id), &sub);
+    });
+
+    let token_admin = soroban_sdk::token::StellarAssetClient::new(&env, &token);
+    token_admin.mint(&subscriber, &deposit);
+    let vault_before = soroban_sdk::token::Client::new(&env, &token).balance(&client.address);
+
+    assert_eq!(
+        client.try_deposit_funds(&id, &deposit, &None::<soroban_sdk::BytesN<32>>),
+        Err(Ok(Error::Overflow))
+    );
+    assert_eq!(client.get_subscription(&id).prepaid_balance, initial_balance);
+    assert_eq!(
+        soroban_sdk::token::Client::new(&env, &token).balance(&client.address),
+        vault_before
+    );
+}
+
+#[test]
 fn test_safe_sub_underflow_returns_error() {
     assert_eq!(safe_sub(i128::MIN, 1), Err(Error::Underflow));
 }
